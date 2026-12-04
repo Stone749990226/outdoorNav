@@ -44,8 +44,8 @@ FLAGS=(-azc --delete
   --exclude=secrets.json --exclude=gnss.base.yaml
   --exclude=ground.local.json --exclude=preview-soul.md --exclude='*.bak-*')
 "${SSH[@]}" "$REMOTE" \
-  "mkdir -p '$DEPLOY/run' && flock -n '$DEPLOY/run/boot.lock' true" || {
-    echo '请先停止导航服务，并确认 SSH 连接正常，再同步。' >&2
+  "test ! -e '$WORKSPACE/.git' && mkdir -p '$DEPLOY/run' && flock -n '$DEPLOY/run/boot.lock' true" || {
+    echo '同步已弃用：含 .git 的山猫工作区禁止覆盖，请直接 SSH 编辑山猫上的文件；其他部署请检查连接与启动锁。' >&2
     exit 1
   }
 

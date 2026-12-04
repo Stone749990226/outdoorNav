@@ -4,16 +4,27 @@
 [DEPLOYMENT.md](DEPLOYMENT.md)、[VALIDATION.md](VALIDATION.md) 和
 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
-## 1. 同步代码（电脑上）
-
-在整机仓库 `robot-deep_robotics-lynx_s10/` 下执行，脚本会同步源码并用山猫的缓存增量编译：
+## 1. 更新和修改代码（山猫上）
 
 ```bash
-bash tools/sync_robot.sh --scene-port 50120
+cd /home/nvidia/outdoorNav-workspace
+git status
+# 仅工作树干净且需要更新时执行：
+git pull --ff-only
 ```
 
-`--scene-port` 决定网页端口，写在 `outdoor/run/scene.port`；省略时沿用上次的值，首次为 `50108`。
-地图、标注、日志和私密配置不会被覆盖。
+组件是独立仓库，进入对应目录分别检查/更新；根仓库的 pull 不会更新所有组件。
+优先直接在山猫编辑和测试。不要运行旧 `tools/sync_robot.sh` 或会硬重置的 `scripts/prepare.py`。
+
+确认服务停止后，接口/清单/依赖改动可增量构建：
+
+```bash
+cd /home/nvidia/outdoorNav-workspace/robot-deep_robotics-lynx_s10/outdoor
+source scripts/environment.sh
+rbnx build -f robonix_manifest.yaml --no-update-check
+```
+
+网页端口仍读取 `outdoor/run/scene.port`，当前为 50120，不需要迁移地图和日志。
 
 ## 2. 启动（山猫上）
 

@@ -46,3 +46,9 @@
 
 # Local runtime output
 /logs/
+
+# Optional camera package/build leftovers; not owned by the root repo.
+/primitive-orbbec-camera/
+
+# Local assistant session transcripts, not source code.
+/sessions/

@@ -44,3 +44,13 @@ python3 scripts/prepare.py             # 拉取/更新所有子仓库
 
 脚本每次运行都会把每个子仓库更新到其分支的最新代码，本地未提交修改会被覆盖。
 各仓库的分支在 `tools/sources.json` 里维护，留空表示跟随该仓库的远程默认分支。
+
+## 默认开发方式
+
+直接通过 SSH 在山猫 `/home/nvidia/outdoorNav-workspace/` 中修改、测试和 Git 管理。
+根目录和各组件各自维护仓库；先查看对应仓库 `git status`，工作树干净时再 `git pull --ff-only`。
+根仓库更新不会自动更新组件。具体操作见 [AGENTS.md](AGENTS.md) 和
+[快速启动](docs/OUTDOOR_QUICKSTART.md)。
+
+电脑 rsync 覆盖方式 `tools/sync_robot.sh` 已 deprecated；旧 `scripts/prepare.py`
+会硬重置已有组件，禁止在当前开发工作区运行。保留地图、日志、校准和私密配置，不纳入源码提交。

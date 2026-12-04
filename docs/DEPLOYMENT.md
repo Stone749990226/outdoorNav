@@ -1,28 +1,23 @@
 # 部署和使用
 
-以下在山猫上执行。源码和运行目录都在 `/home/nvidia/outdoorNav-workspace/`，部署位置为
-`/home/nvidia/outdoorNav-workspace/robot-deep_robotics-lynx_s10/outdoor`。
-本地工作区的同名服务目录用于开发；首次获取子仓库源码使用
-`scripts/prepare.py`（配置见工作区 `tools/sources.json`，按分支跟随），现场部署统一同步本地当前源码。
+## 默认方式：山猫上直接开发
 
-## 同步到山猫
+工作区是 `/home/nvidia/outdoorNav-workspace/`，启动目录是
+`robot-deep_robotics-lynx_s10/outdoor/`。根目录与各组件分别由 Git 管理。
+通过 SSH 进入山猫，在对应仓库查看 `git status`，保留未提交差异后再更新。
+工作树干净时使用 `git pull --ff-only`；更新不是强制覆盖。
+Robonix 跟随 `fix/outdoor-field-ready`，当前其余启动组件跟随 `main`。
 
-本地当前源码（含未提交修改）统一通过以下命令同步。先在山猫用 `rbnx shutdown`
-停止正在运行的清单，再在电脑执行：
+修改后在山猫测试、必要时增量编译，授权后在对应仓库提交与推送。
+地图、日志、校准和秘密配置仍是本机运行数据，不提交到源码仓库。
+若 GitHub 连接超时，停止更新并报告，不改用覆盖工作树的方式绕过。
 
-```bash
-bash tools/sync_robot.sh --scene-port 50120
-```
+## Deprecated：电脑同步部署
 
-唯一正式目录为 `/home/nvidia/outdoorNav-workspace/robot-deep_robotics-lynx_s10/outdoor`，
-就是完整源码镜像 `/home/nvidia/outdoorNav-workspace/` 里的同一份代码，不再有两份拷贝。
-同步覆盖部署、服务、框架与三个山猫原语，保留地图、Scene 标注、日志、虚拟环境
-和私密配置（`secrets.json`、`gnss.base.yaml`、`ground.local.json`、`preview-soul.md`、`*.bak-*`）。
-同步后脚本会在山猫执行增量构建，不自动启动服务。省略 `--scene-port` 时沿用上次端口，首次为 `50108`。
-源码只同步到工作区根目录，旧 `outdoor/packages/`、`outdoor/framework/` 在迁移 Scene 标注后删除。
-简明步骤见[快速启动](OUTDOOR_QUICKSTART.md)。之后在山猫重新加载环境，再使用下面的启动命令。
-`prepare.py` 按工作区 `tools/sources.json` 把各子仓库更新到分支最新（不钉 commit），会覆盖未提交修改；开发中的修改请在同步到山猫之后再运行。
-旧 `./outdoor` 和 `robot_outdoor/cli.py` 已移除。
+`tools/sync_robot.sh` 不再用于这个 Git 开发工作区；脚本会拒绝覆盖已含 `.git` 的远端工作区。
+`scripts/prepare.py` 是旧的批量重置工具，会覆盖现有仓库未提交修改，不要运行。
+原有 `outdoor/packages/`、`outdoor/framework/` 不再作为源码入口。
+操作步骤见[快速启动](OUTDOOR_QUICKSTART.md)。
 
 ## 现场路线预览
 

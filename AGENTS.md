@@ -8,13 +8,26 @@ cd /home/nvidia/outdoorNav-workspace/robot-deep_robotics-lynx_s10/outdoor
 source scripts/environment.sh
 rbnx shutdown -f robonix_manifest.yaml
 ```
-- 同步代码并增量编译
-本地终端执行：
+- 开发与版本管理（2026-12-03 起）
+优先通过 SSH 直接在山猫 `/home/nvidia/outdoorNav-workspace/` 修改、测试和增量编译。
+根目录及各组件是独立 Git 仓库；进入实际改动所属仓库先看 `git status`。
+干净工作树可运行 `git pull --ff-only`；有本地改动时先检查并保留，不自动覆盖、硬重置或切错分支。
+Robonix 使用 `fix/outdoor-field-ready`，整机、导航、定位、地图、GNSS、IMU 使用 `main`。
+提交和 push 仍须用户明确授权；只提交本次修改，不包含运行记录、地图、密码和校准文件。
+IMU 仓库已存在现场改动，不得当成可丢弃的差异。
+
+旧方式 `tools/sync_robot.sh`（电脑 rsync 覆盖山猫）已 deprecated，不再作为日常开发入口。
+旧 `scripts/prepare.py` 会 hard-reset 现有仓库，禁止在这个开发工作区运行。
+不得为获得干净状态执行 `git reset --hard`、`git clean` 或删除 `.git`。
+
+在确认服务已停止后，修改接口、清单或依赖需要在山猫构建：
 ```bash
-cd /home/stone/learn/outdoorNav
-bash tools/sync_robot.sh --scene-port 50120
+cd /home/nvidia/outdoorNav-workspace/robot-deep_robotics-lynx_s10/outdoor
+source scripts/environment.sh
+rbnx build -f robonix_manifest.yaml --no-update-check
 ```
-如果改动了本地代码，只需要同步一次并且做增量编译。
+只改 Python/网页时按改动决定是否需重启；运行检查须区分源码已改、进程已加载、实机已验证。
+修改 Rust 工具需在 `robonix/` 编译，并更新部署 `outdoor/bin/`；不从本机同步整棵树。
 
 - 启动服务
 ```bash
@@ -34,5 +47,5 @@ ssh -p 6003 -N -o ExitOnForwardFailure=yes \
 # 回复风格
 请你保持回答的简短和正确性，少用过于专业的术语。请你的回答面向小白用通俗的语言讲解。
 bash脚本任务sleep的时间以及测试时间不要停留太长。尽可能高效完成任务。
-如果本地发生修改，部署到山猫的时候无需备份原有导航技术栈，而是直接替换
+如需转入电脑上的补丁，先核对山猫 Git 差异，再逐项合并；不整树覆盖山猫工作区。
 在设计代码的时候优先保持演示的稳定性，如果有涉及停车的阈值需要配置，请与我确认。
