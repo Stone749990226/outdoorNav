@@ -31,6 +31,45 @@ Ctrl-C 停止本次模拟；重新启动后虚拟山猫回到配置起点。
 端口、速度和到点容差。默认模拟到点容差为 0.5 米、滚动空场为 20×20 米，实机仍使用自己的现场配置。
 机头沿 IMU 负 Y 轴，模拟数据精确采用该安装关系，不借用实机未验证的磁航向误差。
 
+## 实测转向响应模型
+
+`world.py` 默认加入从现场数据拟合的转向响应，配置在 `response` 中：
+
+- `command_delay_s = 0.70`：DWB 指令到转发输出的链路延迟；
+- `chassis_delay_s = 0.20`：底盘纯延迟；两者合计约 0.9 秒纯延迟；
+- `first_order_tau_s = 0.20`、`gain = 0.9536`：随后的一阶角速度响应；
+- 指令断流超过 `command_timeout_s = 0.35` 后，延迟队列清零并停车。
+
+导航策略里的 `min_angular_speed_rps` 默认取现场值 **0.1 rad/s**，设置
+`gait_switching_enabled`、`estimator_mode`、`course_heading`、`global_rolling` 也都可以在配置中覆盖。
+`default.json` 保留 L 形平地加楼梯示例；`response` 默认就是上面这组现场拟合值。
+`nav2_angular_deadband_rps` 默认取 **0.15 rad/s**：Nav2 经速度平滑后的角速度绝对值低于它时直接丢弃为 0，
+大转角后的 `align_to_heading` 命令不走这个 Nav2 死区过滤。
+
+## 复现现场直线 S 弯
+
+`config/field-s-curve.json` 是一条 10 米直线，用来复现现场直线段的周期摆动：
+
+- 起点横向偏差 -0.09 米、航向偏差 -15°，来自现场起步条件；
+- 平地、`estimator_mode=legacy`、`course_heading=true`，没有航向噪声或磁跳变；
+- 0.9 秒纯延迟、0.2 秒一阶响应、0.1 rad/s 小转角下限；
+- 30 米不滚动栅格，避免滚动代价地图在长任务中切换窗口干扰复现。
+
+起点沿路线后退 0.2 米放在路线起点后方，是因为当前导航会把“从起点偏移位置驶向路线起点”的
+首次接近也判成转角；后退后仍保留 -0.09 米横向偏差和 -15° 航向偏差，但不会额外触发一次
+ “到达大转角、停车对准”。`field-s-curve-aligned.json` 是将这两个偏差清零的对照配置；
+`field-s-curve-nodelay.json` 保留偏差但把纯延迟和一阶响应清零，用于对照周期反向是否消失。
+
+```bash
+cd simulation
+SIM_DEPS_ROOT=/home/nvidia/outdoorNav-workspace/robot-deep_robotics-lynx_s10/outdoor \
+  bash start.sh --config config/field-s-curve.json --run-dir run/field-s-curve
+```
+
+通过 Scene 执行到 `(10, 0)`，或用 `--map` 导入的实际地图执行。转向和横向指标用控制接口的
+`/state` 真值核对，不能只看定位输出。该模型是二维运动学，不验证轮足抬腿动力学；
+长时间任务还可能暴露真实导航动作的排队超时，先看短直线的摆动是否复现。
+
 ## 旧地图与检查
 
 ```bash

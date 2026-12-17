@@ -18,6 +18,7 @@ from geometry_msgs.msg import Twist, TwistStamped, Vector3Stamped
 from sensor_msgs.msg import Imu, NavSatFix, NavSatStatus, PointCloud2, PointField
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Header, String, UInt32
+from gnss.msg import GnssStatus
 from robonix_api import Primitive, Ok, Err
 
 from .world import World, coordinates
@@ -41,7 +42,7 @@ class Hardware(Node):
     def __init__(self, config, context):
         super().__init__("outdoor_mock_hardware", context=context)
         self.config = config
-        self.world = World(config["start"], config["max_speed_mps"])
+        self.world = World(config["start"], config["max_speed_mps"], config.get("response"))
         self.lock = threading.RLock()
         self.faults = dict(DEFAULT_FAULTS)
         self.rng = random.Random(config["seed"])
@@ -53,7 +54,7 @@ class Hardware(Node):
         self.pending_gait_at = 0.0
         self.fix = self.create_publisher(NavSatFix, TOPICS["gnss/fix"], 10)
         self.velocity = self.create_publisher(TwistStamped, TOPICS["gnss/velocity"], 10)
-        self.rtk = self.create_publisher(String, TOPICS["gnss/rtk_status"], 10)
+        self.rtk = self.create_publisher(GnssStatus, TOPICS["gnss/rtk_status"], 10)
         self.imu = self.create_publisher(Imu, TOPICS["imu/imu"], 10)
         self.gyro = self.create_publisher(Vector3Stamped, TOPICS["imu/angular_velocity"], 20)
         self.inertial = self.create_publisher(Imu, TOPICS["imu/inertial"], 500)
@@ -62,7 +63,7 @@ class Hardware(Node):
         self.gait = self.create_publisher(UInt32, "/mock/actual_gait", 10)
         self.cloud = self.create_publisher(PointCloud2, TOPICS["lidar/lidar3d"], 10)
         self.create_subscription(Twist, TOPICS["chassis/twist_in"], self.command, 10)
-        self.create_subscription(UInt32, TOPICS["chassis/gait_in"], self.gait_request, 10)
+        self.create_subscription(String, TOPICS["chassis/gait_in"], self.gait_request, 10)
         self.create_timer(0.01, self.tick)
         self.create_timer(0.1, self.publish_gnss)
         self.create_timer(0.05, self.publish_chassis)
@@ -74,9 +75,10 @@ class Hardware(Node):
             self.world.command(msg.linear.x, msg.angular.z, time.monotonic())
 
     def gait_request(self, msg):
+        code = {"flat": 0x3002, "stairs": 0x3003}.get(msg.data)
         with self.lock:
-            if msg.data in (0x3002, 0x3003) and self.pending_gait != msg.data:
-                self.pending_gait, self.pending_gait_at = msg.data, time.monotonic()
+            if code is not None and self.pending_gait != code:
+                self.pending_gait, self.pending_gait_at = code, time.monotonic()
 
     def tick(self):
         with self.lock:
@@ -131,19 +133,33 @@ class Hardware(Node):
             vel.twist.linear.y = w.v * math.sin(w.yaw) + self.rng.gauss(0, noise)
             self.fix.publish(msg)
             self.velocity.publish(vel)
-            self.rtk.publish(String(data=json.dumps({
-                "state": "RTK_FIXED" if mode == "fixed" else "RTK_FLOAT",
-                "receiver_quality": 4 if mode == "fixed" else 5, "rtk_fixed": mode == "fixed",
-                "fix_age_s": 0.0, "measurement_age_s": 0.0, "fix_stamp_s": stamp_s,
-                "epoch_source": "UBX_iTOW_ms", "measurement_id": epoch,
-                "differential_age_s": 0.0, "satellites": 20,
-                "serial_state": "OPEN", "position_covariance_source": "UBX_NAV_PVT",
-                "velocity": {"fresh": True, "age_s": 0.0, "stamp_s": stamp_s,
-                             "measurement_id": epoch, "source": "UBX_NAV_PVT",
-                             "accuracy_source": "UBX_NAV_PVT", "accuracy_mps": max(0.01, noise),
-                             "reference_frame": "ENU", "covariance_known": True},
-                "simulated": True,
-            })))
+            status = GnssStatus()
+            status.header = Header(stamp=stamp, frame_id="mock_gnss_link")
+            status.state = (GnssStatus.STATE_RTK_FIXED if mode == "fixed"
+                            else GnssStatus.STATE_RTK_FLOAT)
+            status.receiver_quality = 4 if mode == "fixed" else 5
+            status.fix_age_s = 0.0
+            status.measurement_age_s = 0.0
+            status.satellites = 20
+            status.hdop = 1.0
+            status.differential_age_s = 0.0
+            status.utc_time = ""
+            status.fix_stamp = stamp
+            status.fix_stamp_valid = True
+            status.position_covariance_source = GnssStatus.COVARIANCE_SOURCE_RECEIVER
+            status.link_state = GnssStatus.LINK_UP
+            status.link_error = ""
+            status.correction_state = GnssStatus.CORRECTION_UP
+            status.correction_age_s = 0.0
+            status.corrections_fresh = True
+            status.velocity_age_s = 0.0
+            status.velocity_stamp = stamp
+            status.velocity_stamp_valid = True
+            status.velocity_matches_fix = True
+            status.speed_accuracy_mps = max(0.01, noise)
+            status.solution_epoch_ms = epoch
+            status.solution_epoch_valid = True
+            self.rtk.publish(status)
 
     def publish_imu_status(self):
         with self.lock:
@@ -161,9 +177,14 @@ class Hardware(Node):
                 return
             w = self.world
             ready = w.state == 17 and w.gait in (0x3002, 0x3003) and w.usage_mode == 1
+            measured_gait = {0x3002: "flat", 0x3003: "stairs"}.get(w.gait, "unknown")
             self.chassis.publish(String(data=json.dumps({
-                "ready": ready, "state": w.state, "gait": w.gait, "usage_mode": w.usage_mode,
-                "motion_feedback_age_s": 0.0, "usage_mode_age_s": 0.0,
+                "ready": ready, "ready_for_gait_change": ready,
+                "state": w.state, "gait": measured_gait, "posture": "stand",
+                "control_mode": "navigation" if w.usage_mode == 1 else "unknown",
+                "supported_gaits": ["flat", "stairs"],
+                "usage_mode": w.usage_mode, "motion_feedback_age_s": 0.0,
+                "mode_feedback_age_s": 0.0, "usage_mode_age_s": 0.0,
                 "motion_output_enabled": True, "gait_output_enabled": True,
                 "blocked_reasons": [] if ready else ["mock_chassis_not_ready"], "simulated": True,
             })))

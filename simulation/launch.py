@@ -88,10 +88,20 @@ def prepare_map(run, cfg, imported=None):
             raise ValueError("--map must point to an outdoor map.json with roads")
         cfg["origin"] = value["origin_wgs84"]
     else:
+        route_spec = cfg.get("route") or {}
+        if route_spec.get("kind") == "straight":
+            length = float(route_spec["length_m"])
+            steps = max(1, math.ceil(length / 0.25))
+            route = [(length * i / steps, 0.0, 0x3002) for i in range(steps + 1)]
+        elif route_spec.get("kind") == "points":
+            route = [(float(point[0]), float(point[1]),
+                      {"flat": 0x3002, "stairs": 0x3003}[point[2]])
+                     for point in route_spec["points"]]
+        else:
+            route = [(i / 4, 0.0, 0x3002) for i in range(13)]
+            route += [(3.0, i / 4, 0x3003) for i in range(1, 9)]
+            route += [(3.0 + i / 4, 2.0, 0x3002) for i in range(1, 13)]
         samples = []
-        route = [(i / 4, 0.0, 0x3002) for i in range(13)]
-        route += [(3.0, i / 4, 0x3003) for i in range(1, 9)]
-        route += [(3.0 + i / 4, 2.0, 0x3002) for i in range(1, 13)]
         for i, (x, y, gait) in enumerate(route):
             lat, lon = coordinates(x, y, cfg["origin"])
             samples.append(dict(latitude=lat, longitude=lon, altitude=0.0, quality=4, grade="fixed",
@@ -115,11 +125,13 @@ def configurations(paths, cfg, run):
     localizer = {
         "origin": cfg["origin"], "provider_ids": {"gnss": "mock_hardware", "imu": "mock_hardware"},
         "calibrated": True, "antenna_offset_confirmed": True, "feedback_confirmed": True,
-        "velocity_accuracy_confirmed": False, "estimator_mode": "eskf", "require_map_reference": True,
+        "velocity_accuracy_confirmed": False, "estimator_mode": cfg.get("estimator_mode", "eskf"),
+        "require_map_reference": True,
         "imu": {"base_from_imu_rotation": [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
                 "mounting_confirmed": True, "reference_confirmed": True,
-                "magnetic_declination_rad": 0.0, "quality_confirmed": True, "yaw_std_deg": 1.0,
-                "course_heading": False, "timeout_s": 0.5},
+                "magnetic_declination_rad": cfg.get("magnetic_declination_rad", 0.0),
+                "yaw_std_deg": cfg.get("yaw_std_deg", 1.0),
+                "course_heading": cfg.get("course_heading", False), "timeout_s": 0.5},
         "fusion": {"stationary_s": 5.0},
         "output_topics": {"odom": "/mock/localization/odom", "pose": "/mock/localization/pose",
                           "status": "/mock/localization/status", "tf": "/mock/tf", "tf_static": "/mock/tf_static"},
@@ -131,15 +143,23 @@ def configurations(paths, cfg, run):
         "provider_ids": {"cloud": "mock_hardware", "localization": "localization_outdoor", "chassis": "mock_hardware"},
         "topic_remap": {"tf": "/mock/tf", "tf_static": "/mock/tf_static", "chassis": "/mock/chassis_status"},
         "velocity_output_topic": "/mock/cmd_vel", "gait_output_topic": "/mock/gait_request",
-        "gait_switching_enabled": True, "global_grid": {"origin": [-cfg["grid_size_m"] / 2] * 2,
-            "width": cfg["grid_size_m"], "height": cfg["grid_size_m"], "resolution": 0.1, "rolling": True},
+        "gait_switching_enabled": cfg.get("gait_switching_enabled", True),
+        "global_grid": {"origin": [-cfg["grid_size_m"] / 2] * 2,
+            "width": cfg["grid_size_m"], "height": cfg["grid_size_m"], "resolution": 0.1,
+            "rolling": cfg.get("global_rolling", True)},
         "http_port": cfg["navigation_port"], "run_dir": str(run / "navigation"),
         "worker_python": sys.executable, "action_wait_s": 30.0,
+        "record": {"enabled": True, "imu_enabled": True, "imu_topic": "/mock/imu/data"},
         "policy": {"motion_enabled": True, "calibrated": True, "antenna_offset_confirmed": True,
                    "footprint_confirmed": True, "cloud_frame_confirmed": True, "feedback_confirmed": True,
                    "require_chassis_ready": True, "max_speed_mps": cfg["max_speed_mps"],
+                   "max_angular_speed_rps": cfg.get("max_angular_speed_rps", 0.4),
+                   "min_angular_speed_rps": cfg.get("min_angular_speed_rps", 0.1),
+                   "nav2_angular_deadband_rps": cfg.get("nav2_angular_deadband_rps", 0.0),
                    "fixed_arrival_m": cfg["arrival_m"], "float_arrival_m": cfg["arrival_m"],
-                   "stopped_linear_mps": 0.10, "stop_hold_s": 1.0},
+                   "stop_hold_s": 1.0,
+                   "stopped_linear_mps": 0.10,
+                   "stopped_angular_rps": cfg.get("stopped_angular_rps", 0.06)},
     }
     return {
         "mock_hardware": cfg,
@@ -176,6 +196,55 @@ def validate_settings(cfg):
     if any(type(cfg["start"][key]) not in (float, int) or not math.isfinite(cfg["start"][key])
            for key in ("x", "y", "yaw_deg")):
         raise ValueError("Invalid initial pose")
+    for key, lower, upper in (
+        ("min_angular_speed_rps", 0, 0.4),
+        ("max_angular_speed_rps", 0, 0.4),
+        ("stopped_angular_rps", 0, 0.4),
+    ):
+        value = cfg.get(key)
+        if value is None:
+            continue
+        if type(value) not in (float, int) or not math.isfinite(value) or not lower <= value <= upper:
+            raise ValueError("Invalid " + key)
+    if cfg.get("max_angular_speed_rps", 0.4) <= cfg.get("min_angular_speed_rps", 0.1):
+        raise ValueError("min_angular_speed_rps must be below max_angular_speed_rps")
+    if type(cfg.get("gait_switching_enabled", True)) is not bool:
+        raise ValueError("gait_switching_enabled must be boolean")
+    if type(cfg.get("global_rolling", True)) is not bool:
+        raise ValueError("global_rolling must be boolean")
+    if cfg.get("estimator_mode", "eskf") not in ("eskf", "legacy", "rtk"):
+        raise ValueError("Unsupported estimator_mode")
+    if type(cfg.get("course_heading", False)) is not bool:
+        raise ValueError("course_heading must be boolean")
+    response = cfg.get("response", {})
+    allowed_response = {"command_delay_s", "chassis_delay_s", "first_order_tau_s", "gain",
+                        "command_timeout_s"}
+    if not isinstance(response, dict) or set(response) - allowed_response:
+        raise ValueError("Unknown response keys")
+    for key, value in response.items():
+        if type(value) not in (float, int) or not math.isfinite(value):
+            raise ValueError("Invalid response " + key)
+        if key == "gain":
+            if not 0 < value <= 1.1:
+                raise ValueError("Invalid response gain")
+        elif not 0 <= value <= 5:
+            raise ValueError("Invalid response " + key)
+    route = cfg.get("route") or {}
+    if not isinstance(route, dict):
+        raise ValueError("route must be an object")
+    if route.get("kind") == "straight":
+        if type(route.get("length_m")) not in (float, int) or not math.isfinite(route["length_m"]) or route["length_m"] <= 0:
+            raise ValueError("Invalid straight route length")
+    elif route.get("kind") == "points":
+        points = route.get("points")
+        if not isinstance(points, list) or len(points) < 2:
+            raise ValueError("points route requires at least two points")
+        for point in points:
+            if (not isinstance(point, list) or len(point) != 3 or point[2] not in ("flat", "stairs")
+                    or any(type(value) not in (float, int) or not math.isfinite(value) for value in point[:2])):
+                raise ValueError("Invalid route point")
+    elif route:
+        raise ValueError("Unsupported route kind")
 
 
 def run(args):
@@ -215,16 +284,12 @@ def serve(args, cfg, run):
         log = (run / (label + ".log")).open("w")
         logs.append(log)
         child_env = dict(env)
-        # Scene's existing map-binding client calls this exact lifecycle contract.
-        if label == "localization_outdoor":
-            child_env["ROBONIX_DRIVER_CONTRACT_ID"] = "robonix/service/localization/driver"
         p = subprocess.Popen(command, cwd=ROOT.parent, env=child_env, stdin=subprocess.DEVNULL,
                              stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         processes.append((label, p))
 
     def driver(provider, command, config=None):
-        contract = ("robonix/service/localization/driver" if provider == "localization_outdoor"
-                    else "robonix/lifecycle/driver")
+        contract = "robonix/lifecycle/driver"
         def discover():
             found = ATLAS.find_capability(contract_id=contract, provider_id=provider, transport="grpc")
             return found
@@ -233,8 +298,7 @@ def serve(args, cfg, run):
                                       contract_id=contract, transport="grpc")
         try:
             with grpc.insecure_channel(ref.endpoint, options=[("grpc.enable_http_proxy", 0)]) as channel:
-                stub = (contracts.RobonixServiceLocalizationDriverStub if provider == "localization_outdoor"
-                        else contracts.RobonixLifecycleDriverStub)
+                stub = contracts.RobonixLifecycleDriverStub
                 response = stub(channel).Driver(
                     lifecycle_pb2.Driver_Request(command=command, config_json=json.dumps(config or {})), timeout=25)
                 if not response.ok:

@@ -1,0 +1,40 @@
+{
+  "domain": 176,
+  "atlas_port": 51651,
+  "scene_port": 50118,
+  "localization_port": 19880,
+  "navigation_port": 19885,
+  "control_port": 19890,
+  "origin": {
+    "latitude": 30.2240679,
+    "longitude": 120.2598139
+  },
+  "start": {
+    "x": -0.2,
+    "y": -0.09,
+    "yaw_deg": -15.0
+  },
+  "max_speed_mps": 0.4,
+  "max_angular_speed_rps": 0.4,
+  "min_angular_speed_rps": 0.1,
+  "stopped_angular_rps": 0.06,
+  "grid_size_m": 30.0,
+  "global_rolling": false,
+  "arrival_m": 0.5,
+  "seed": 7,
+  "gait_switching_enabled": true,
+  "estimator_mode": "legacy",
+  "course_heading": true,
+  "route": {
+    "kind": "straight",
+    "length_m": 10.0
+  },
+  "response": {
+    "command_delay_s": 0.0,
+    "chassis_delay_s": 0.0,
+    "first_order_tau_s": 0.0,
+    "gain": 1.0,
+    "command_timeout_s": 0.35
+  },
+  "nav2_angular_deadband_rps": 0.15
+}

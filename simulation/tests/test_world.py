@@ -48,3 +48,35 @@ def test_gnss_positions_use_same_east_north_axes_as_map():
     east, north = radii(origin["latitude"])
     assert math.radians(lon - origin["longitude"]) * east == pytest.approx(12, abs=1e-8)
     assert math.radians(lat - origin["latitude"]) * north == pytest.approx(-7, abs=1e-8)
+
+
+def test_delayed_first_order_response_waits_then_responds():
+    w = World({"x": 0, "y": 0, "yaw_deg": 0}, response={
+        "command_delay_s": 0.7, "chassis_delay_s": 0.2,
+        "first_order_tau_s": 0.2, "gain": 0.953631217,
+    })
+    for i in range(50):
+        now = i * 0.01
+        w.command(0.4, 0.4, now)
+        w.tick(0.01, now)
+    assert w.v == 0 and w.w == 0 and w.x == 0
+    for i in range(50, 120):
+        now = i * 0.01
+        w.command(0.4, 0.4, now)
+        w.tick(0.01, now)
+    assert w.v > 0 and w.w > 0
+    assert w.w < 0.4 * 0.953631217
+
+
+def test_delayed_response_stops_on_stale_commands():
+    w = World({"x": 0, "y": 0, "yaw_deg": 0}, response={
+        "command_delay_s": 0.7, "chassis_delay_s": 0.2,
+        "first_order_tau_s": 0.2, "gain": 0.953631217,
+    })
+    for i in range(200):
+        now = i * 0.01
+        w.command(0.4, 0.4, now)
+        w.tick(0.01, now)
+    for i in range(200, 330):
+        w.tick(0.01, i * 0.01)
+    assert w.v == 0 and abs(w.w) < 0.02
