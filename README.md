@@ -1,56 +1,16 @@
-# OutdoorNav：山猫室外导航
+# OutdoorNav：山猫室外导航联调
 
-本工作区把室外定位、道路采集和导航接入 Robonix。整机部署源码统一在
-`robot-deep_robotics-lynx_s10/outdoor/`，使用原生 `rbnx build / boot / shutdown`。
+[快速启动与 Client 对话](docs/OUTDOOR_QUICKSTART.md) · [部署](docs/DEPLOYMENT.md) · [隔离仿真](simulation/README.md) · [现场复验](docs/VALIDATION.md)
 
-定位使用 G70 RTK＋WIT IMU，不使用山猫本体 `/ODOM`。Scene 提供道路录制、
-地图保存、路线预览、执行和取消；导航服务负责跟随路线和雷达避障。
+本仓维护仿真、现场工具、验证记录和历史场景。业务代码只在 `syswonder/robonix` 的 `dev` 基线上开发，Client 单独安装在 `robonix-client`。`robonix` 是主仓在本工作区的目录名，不是另一个上游仓库。
 
-## 从哪里开始
-
-- [系统分工](docs/ARCHITECTURE.md)：原语、服务、部署配置分别做什么。
-- [部署和使用](docs/DEPLOYMENT.md)：准备依赖、启动、停止、建图和现场参数。
-- [验证和现场复验](docs/VALIDATION.md)：离线检查与实机待办。
-- [室内模拟联调](simulation/README.md)：mock RTK、IMU 和底盘，运行真实 Scene、定位和导航服务。
-- [相机查看工具](robot-deep_robotics-lynx_s10/tools/camera_view/README.md)：通过 SSH 隧道实时查看山猫四路画面。
-
-## 源码位置
-
-| 目录 | 职责 |
+| 主仓相对路径 | 用途 |
 |---|---|
-| `robot-deep_robotics-lynx_s10/outdoor` | 室外部署清单和现场配置 |
-| `robot-deep_robotics-lynx_s10/primitives/primitive-lynx_chassis` | 底盘消息转换、通信隔离和反馈保护 |
-| `robot-deep_robotics-lynx_s10/primitives/primitive-lynx_lidar` | 雷达驱动和点云接口 |
-| `robot-deep_robotics-lynx_s10/primitives/primitive-lynx_camera` | 山猫相机原语唯一维护位置，包含实现、测试和说明 |
-| `primitive-g70-gnss-rbnx`、`primitive-wit-imu-rbnx` | 外接传感器原语 |
-| `service-localization-outdoor-rbnx` | RTK＋IMU 融合定位 |
-| `service-map-outdoor-rbnx` | 道路录制、补采、地图保存和路线规划 |
-| `service-navigation-outdoor-rbnx` | 路线执行、避障、停车和步态切换流程 |
-| `robonix/system/scene` | 操作网页，调用地图与导航服务 |
-| `simulation` | 隔离的模拟原语、故障开关及完整流程检查 |
+| `robots/deep-robotics-lynx-s10/deploy/outdoor` | 室外清单、配置和启动脚本，不用本体根清单 |
+| `robots/deep-robotics-lynx-s10/primitives/lidar` | Airy 点云，不使用 N10P |
+| `primitives/chassis/deep_robotics_lynx_s10/ros2` | 底盘、反馈和步态保护 |
+| `primitives/gnss/g70`、`primitives/imu/wit`、`primitives/camera/rtsp` | 传感器 |
+| `services/localization_outdoor`、`services/mapping_outdoor`、`services/navigation_outdoor` | 定位、路网和导航 |
+| `system/scene`、`services/client_gateway` | 网页和 Client 接入 |
 
-旧校园地图资料归档在 `artifacts/archive/north_campus/`，不参与当前运行。
-
-## 获取工作区
-
-各独立仓库不随本仓库提交，用 `scripts/prepare.py` 一次拉取全部源码（只按分支取最新代码，不锁 commit）：
-
-```bash
-git clone git@github.com:Stone749990226/outdoorNav.git
-cd outdoorNav
-python3 scripts/prepare.py --dry-run   # 可选：先预览
-python3 scripts/prepare.py             # 拉取/更新所有子仓库
-```
-
-脚本每次运行都会把每个子仓库更新到其分支的最新代码，本地未提交修改会被覆盖。
-各仓库的分支在 `tools/sources.json` 里维护，留空表示跟随该仓库的远程默认分支。
-
-## 默认开发方式
-
-直接通过 SSH 在山猫 `/home/nvidia/outdoorNav-workspace/` 中修改、测试和 Git 管理。
-根目录和各组件各自维护仓库；先查看对应仓库 `git status`，工作树干净时再 `git pull --ff-only`。
-根仓库更新不会自动更新组件。具体操作见 [AGENTS.md](AGENTS.md) 和
-[快速启动](docs/OUTDOOR_QUICKSTART.md)。
-
-电脑 rsync 覆盖方式 `tools/sync_robot.sh` 已 deprecated；旧 `scripts/prepare.py`
-会硬重置已有组件，禁止在当前开发工作区运行。保留地图、日志、校准和私密配置，不纳入源码提交。
+首次执行 `python3 scripts/prepare.py --dry-run` 预览，再去掉 `--dry-run` 只克隆缺少的仓库。已有仓库只显示状态，不切分支、不重置。更新前分别检查分支、现场修改和运行状态，记录实际提交。旧工作区的 `robonix` 仍保存 Git 工作树元数据和回退部署，不可直接删除。

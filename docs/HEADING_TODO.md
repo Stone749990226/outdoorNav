@@ -41,4 +41,4 @@ Scene“详细信息 → 航向角度”显示原始 IMU 角度、校正后航�
 - [ ] 分别验证左右 90°、180°、跨越 ±180°、楼梯入口先转向、转完直行；注入姿态消息缺失、原始 IMU 断流和重连，检查零速度输出、状态解释和恢复行为。
 - [ ] 涉及允许继续运动的断流时间、停车条件等阈值，实施前与用户确认。当前不修改这些阈值。
 
-相关实现：`service-localization-outdoor-rbnx/localization_outdoor/{fusion,eskf,estimator,heading_calibration}.py`、`service-navigation-outdoor-rbnx/outdoor_nav/{executor,runtime}.py`。
+相关实现：`robonix/services/localization_outdoor/localization_outdoor/` 和 `robonix/services/navigation_outdoor/outdoor_nav/`。

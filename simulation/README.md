@@ -2,19 +2,11 @@
 
 在具备 ROS 2 Humble、Nav2 和已构建 Robonix 依赖的机器上运行。
 只替换底层原语，使用真实定位、地图、导航和 Scene 服务；不连接真实串口、底盘或 `/ODOM`。
-默认 ROS domain 176、Scene 50118，与实机 domain 0/80、Scene 50108 分开。
+默认 ROS domain 176、Scene 50118，与实机 domain 0/80、Scene 50120 分开。
 
 ## 启动
 
-依赖来自此工作区时直接执行；Python 需能导入 ROS，推荐用 uv 创建带系统包的环境：
-
-```bash
-uv venv --system-site-packages --python /usr/bin/python3 simulation/.venv
-uv pip install --python simulation/.venv/bin/python -e robonix/pylib/robonix-api \
-  -r robot-deep_robotics-lynx_s10/outdoor/requirements.txt
-# 在已有部署上可直接复用其 uv 环境和已构建依赖：
-SIM_DEPS_ROOT=/home/nvidia/outdoorNav-workspace/robot-deep_robotics-lynx_s10/outdoor bash simulation/start.sh
-```
+先构建主仓部署，在 OutdoorNav 根目录执行 `bash simulation/start.sh --run-dir "$(mktemp -d)"`。默认从 `robonix` 加载主仓服务、Atlas 和部署虚拟环境；`SIM_DEPS_ROOT` 可指定另一份完整主仓。仿真不读取现场密钥。不要与正式 Client 共用端口。
 
 在山猫上运行时，电脑转发两个模拟端口：
 
@@ -44,7 +36,7 @@ Ctrl-C 停止本次模拟；重新启动后虚拟山猫回到配置起点。
 `gait_switching_enabled`、`estimator_mode`、`course_heading`、`global_rolling` 也都可以在配置中覆盖。
 `default.json` 保留 L 形平地加楼梯示例；`response` 默认就是上面这组现场拟合值。
 `nav2_angular_deadband_rps` 默认取 **0.15 rad/s**：Nav2 经速度平滑后的角速度绝对值低于它时直接丢弃为 0，
-大转角后的 `align_to_heading` 命令不走这个 Nav2 死区过滤。
+步态切换点的 `align_to_heading` 命令不走这个 Nav2 死区过滤。
 
 ## 复现现场直线 S 弯
 
@@ -55,16 +47,7 @@ Ctrl-C 停止本次模拟；重新启动后虚拟山猫回到配置起点。
 - 0.9 秒纯延迟、0.2 秒一阶响应、0.1 rad/s 小转角下限；
 - 30 米不滚动栅格，避免滚动代价地图在长任务中切换窗口干扰复现。
 
-起点沿路线后退 0.2 米放在路线起点后方，是因为当前导航会把“从起点偏移位置驶向路线起点”的
-首次接近也判成转角；后退后仍保留 -0.09 米横向偏差和 -15° 航向偏差，但不会额外触发一次
- “到达大转角、停车对准”。`field-s-curve-aligned.json` 是将这两个偏差清零的对照配置；
-`field-s-curve-nodelay.json` 保留偏差但把纯延迟和一阶响应清零，用于对照周期反向是否消失。
-
-```bash
-cd simulation
-SIM_DEPS_ROOT=/home/nvidia/outdoorNav-workspace/robot-deep_robotics-lynx_s10/outdoor \
-  bash start.sh --config config/field-s-curve.json --run-dir run/field-s-curve
-```
+从工作区执行 `bash simulation/start.sh --config simulation/config/field-s-curve.json --run-dir "$(mktemp -d)"`。这是历史对照场景。
 
 通过 Scene 执行到 `(10, 0)`，或用 `--map` 导入的实际地图执行。转向和横向指标用控制接口的
 `/state` 真值核对，不能只看定位输出。该模型是二维运动学，不验证轮足抬腿动力学；
@@ -72,33 +55,4 @@ SIM_DEPS_ROOT=/home/nvidia/outdoorNav-workspace/robot-deep_robotics-lynx_s10/out
 
 ## 旧地图与检查
 
-```bash
-# 复制旧地图到模拟目录；不修改原文件。起点需在该图道路附近。
-SIM_DEPS_ROOT=/home/nvidia/outdoorNav-workspace/robot-deep_robotics-lynx_s10/outdoor bash simulation/start.sh \
-  --map /path/to/map.json
-
-# 执行到点、步态、取消、IMU 断流与恢复检查，完成后退出：
-SIM_DEPS_ROOT=/home/nvidia/outdoorNav-workspace/robot-deep_robotics-lynx_s10/outdoor bash simulation/start.sh --smoke
-```
-
-更换地图或同时开第二套模拟时，使用独立 `--run-dir` 和不同端口/domain 的 `--config`。
-模拟数据、标注、日志及 `smoke-result.json` 默认保存在 `simulation/run/`。
-启动只读依赖源码和现有生成文件，不运行真实原语的启动脚本，不读取 NTRIP 凭据。
-依赖需提前完成自己的构建；此工具不自动升级或修改服务仓库。
-需要比较导航服务版本时，可用 `SIM_NAVIGATION_ROOT` 指定另一份已构建的导航仓库，
-不覆盖实机正在使用的服务。
-
-山猫上的独立模拟实例位于 `/home/nvidia/outdoorNav-simulation`，复用正式部署的服务源码：
-
-```bash
-cd /home/nvidia/outdoorNav-simulation
-SIM_DEPS_ROOT=/home/nvidia/outdoorNav-workspace/robot-deep_robotics-lynx_s10/outdoor \
-bash simulation/start.sh
-```
-
-旧 `dependencies/service-navigation-outdoor-rbnx` 和 `navigation-update` 已改为指向正式
-导航包的链接，不再维护第二份导航源码；模拟运行数据仍单独保存。
-
-虚拟底盘根据收到的速度计算运动，独立发布 RTK/IMU，真值不直接传给定位服务。
-固定无障碍输入只让真实导航链路运转，不验证避障、真实磁干扰、USB 连接可靠性或楼梯通过能力。
-模拟通过后再切换实机启动配置验收。
+可附加 `--map` 指定旧地图副本，或 `--smoke` 验证到点、取消与断流。记录保存在本次 `--run-dir`。仿真只替换硬件，不验证实车磁干扰、轮足动力学和真实楼梯通过能力。

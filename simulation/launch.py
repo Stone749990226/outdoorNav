@@ -44,14 +44,10 @@ def wait_for(fn, timeout=25):
 
 
 def dependencies(root):
-    packages = root / "packages" if (root / "packages").is_dir() else root
-    framework = root / "framework/robonix" if (root / "framework/robonix").is_dir() else root / "robonix"
-    return {"framework": framework, "scene": framework / "system/scene",
-            "mapping": packages / "service-map-outdoor-rbnx",
-            "localization": packages / "service-localization-outdoor-rbnx",
-            "navigation": Path(os.environ.get("SIM_NAVIGATION_ROOT", packages / "service-navigation-outdoor-rbnx")).resolve(),
-            "gnss": packages / "primitive-g70-gnss-rbnx",
-            "imu": packages / "primitive-wit-imu-rbnx"}
+    return {"framework": root, "scene": root / "system/scene",
+            "mapping": root / "services/mapping_outdoor",
+            "localization": root / "services/localization_outdoor",
+            "navigation": root / "services/navigation_outdoor"}
 
 
 def environment(paths, cfg, run):
@@ -261,7 +257,7 @@ def serve(args, cfg, run):
     if args.smoke:
         (run / "smoke-result.json").unlink(missing_ok=True)
     validate_settings(cfg)
-    paths = dependencies(Path(os.environ.get("SIM_DEPS_ROOT", ROOT.parent)).resolve())
+    paths = dependencies(Path(os.environ.get("SIM_DEPS_ROOT", ROOT.parent / "robonix")).resolve())
     env = environment(paths, cfg, run)
     os.environ.update(env)
     sys.path[:0] = env["PYTHONPATH"].split(os.pathsep)
@@ -307,10 +303,8 @@ def serve(args, cfg, run):
             ref.close()
 
     try:
-        cap_dirs = [paths["framework"] / "capabilities"]
-        cap_dirs.extend(paths[k] / "capabilities" for k in ("gnss", "imu", "localization", "mapping", "navigation"))
         launch("atlas", ["robonix-atlas", "--listen", env["ROBONIX_ATLAS"], "--capabilities",
-                         ",".join(map(str, cap_dirs))])
+                         str(paths["framework"] / "capabilities")])
         wait_for(lambda: ATLAS.query_contract("robonix/primitive/gnss/fix"))
         modules = [("mock_hardware", "simulation.mock_hardware"),
                    ("localization_outdoor", "localization_outdoor.atlas_bridge"),

@@ -11,7 +11,7 @@ from urllib.request import urlopen
 
 class CameraRetryTest(unittest.TestCase):
     def test_failed_probe_can_be_retried_by_frame_request(self):
-        root = Path(__file__).resolve().parents[2] / 'robot-deep_robotics-lynx_s10/tools/camera_view'
+        root = Path(__file__).resolve().parents[2] / 'robonix/robots/deep-robotics-lynx-s10/tools/camera_view'
         sys.path.insert(0, str(root))
         self.addCleanup(sys.path.remove, str(root))
         spec = importlib.util.spec_from_file_location('camera_retry', root / 'server.py')
