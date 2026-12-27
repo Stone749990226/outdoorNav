@@ -74,6 +74,10 @@ def environment(paths, cfg, run):
     return env
 
 
+def reference_point(cfg):
+    return 'gnss_antenna' if cfg.get('estimator_mode') == 'rtk' else 'base_link'
+
+
 def prepare_map(run, cfg, imported=None):
     from outdoor_mapping.network import build, version
     from outdoor_mapping.storage import write_json
@@ -82,6 +86,9 @@ def prepare_map(run, cfg, imported=None):
         value = json.loads(imported.read_text())
         if value.get("map_type") != "outdoor" or not value.get("network", {}).get("roads"):
             raise ValueError("--map must point to an outdoor map.json with roads")
+        if value.get('reference_point', 'gnss_antenna') != reference_point(cfg):
+            raise ValueError('Imported map and localization must use the same reference point')
+        value.setdefault('reference_point', 'gnss_antenna')
         cfg["origin"] = value["origin_wgs84"]
     else:
         route_spec = cfg.get("route") or {}
@@ -103,8 +110,11 @@ def prepare_map(run, cfg, imported=None):
             samples.append(dict(latitude=lat, longitude=lon, altitude=0.0, quality=4, grade="fixed",
                                 gait_code=gait, gait="stairs" if gait == 0x3003 else "flat",
                                 time_s=float(i), utc=str(i), segment=0, index=i))
+            if reference_point(cfg) == 'base_link':
+                samples[-1].update(reference_point='base_link', origin_wgs84=cfg['origin'], x=x, y=y)
         built = build(samples, "mock-route", cfg["origin"])
-        value = dict(**built, schema_version=1, map_id="mock-demo", map_type="outdoor",
+        value = dict(**built, schema_version=2, reference_point=reference_point(cfg),
+                     map_id="mock-demo", map_type="outdoor",
                      frame_id="map", units="meters", example_data=True, recordings=[],
                      parent_map_id=None, note="SIMULATION ONLY", merge_reviewed=True,
                      version=version(built["network"]), saved_at=time.time())
@@ -135,7 +145,7 @@ def configurations(paths, cfg, run):
         "worker_python": sys.executable,
     }
     navigation = {
-        "params_file": str(paths["navigation"] / "config/nav2_params.example.yml"),
+        "params_file": str(paths["framework"] / "robots/deep-robotics-lynx-s10/deploy/outdoor/config/outdoor_nav2.yaml"),
         "provider_ids": {"cloud": "mock_hardware", "localization": "localization_outdoor", "chassis": "mock_hardware"},
         "topic_remap": {"tf": "/mock/tf", "tf_static": "/mock/tf_static", "chassis": "/mock/chassis_status"},
         "velocity_output_topic": "/mock/cmd_vel", "gait_output_topic": "/mock/gait_request",
@@ -161,6 +171,8 @@ def configurations(paths, cfg, run):
         "mock_hardware": cfg,
         "localization_outdoor": localizer,
         "outdoor_mapping": {"data_dir": str(run / "maps"), "gnss_provider_id": "mock_hardware",
+            "reference_point": reference_point(cfg), "origin_wgs84": cfg["origin"],
+            "localization_provider_id": "localization_outdoor",
             "gait": {"topic": "/mock/actual_gait", "msg_type": "std_msgs/msg/UInt32", "field": "data"},
             "example_data": True, "lifecycle_topic": "/mock/map/lifecycle"},
         "outdoor_execution": navigation,
@@ -326,14 +338,33 @@ def serve(args, cfg, run):
         if not any(p["name"] == "快递点" for p in state.get("places", [])):
             request(base + "/api/regions", {"kind": "poi", "name": "快递点", "points": [[goal["x"], goal["y"]]],
                     "map_id": value["map_id"], "version": value["version"]})
-        wait_for(lambda: request(base + "/api/outdoor/state")["navigation"].get("ready"), timeout=35)
+
+        def navigation_ready():
+            nav = request(base + "/api/outdoor/state")["navigation"]
+            if not nav.get("ready"):
+                raise ValueError(f"Navigation waiting for {nav.get('not_ready_reasons')}")
+            return True
+
+        wait_for(navigation_ready, timeout=35)
         print(f"SIMULATION READY — no robot connection\nControl: http://127.0.0.1:{cfg['control_port']}/"
               f"\nScene: {base}/outdoor\nLogs: {run}", flush=True)
         (run / "ready.json").write_text(json.dumps({"simulated": True, "scene": base,
             "control": f"http://127.0.0.1:{cfg['control_port']}", "map_id": value["map_id"]}, indent=2))
         if args.smoke:
             from .smoke import check
-            check(base, f"http://127.0.0.1:{cfg['control_port']}", run)
+            def restore_heading():
+                # Gyro-integrated heading must be initialized again after a gap.
+                url = f"http://127.0.0.1:{cfg['localization_port']}/status"
+                wait_for(lambda: request(url).get('fault') == 'gyro_gap_reinitialize_required', timeout=5)
+                config = dict(configs['localization_outdoor'], map_id=value['map_id'],
+                              map_version=value['version'], origin=value['origin_wgs84'])
+                driver('localization_outdoor', 2)
+                driver('localization_outdoor', 0, config)
+                driver('localization_outdoor', 1)
+
+            integrated = cfg.get('course_heading') and cfg.get('estimator_mode') != 'eskf'
+            check(base, f"http://127.0.0.1:{cfg['control_port']}", run,
+                  restore_heading=restore_heading if integrated else None)
             return
         while not stopped.wait(0.5):
             for label, p in processes:

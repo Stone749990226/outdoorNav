@@ -2,7 +2,7 @@
 
 在具备 ROS 2 Humble、Nav2 和已构建 Robonix 依赖的机器上运行。
 只替换底层原语，使用真实定位、地图、导航和 Scene 服务；不连接真实串口、底盘或 `/ODOM`。
-默认 ROS domain 176、Scene 50118，与实机 domain 0/80、Scene 50120 分开。
+卫星位置由模拟器生成，室内不需要真实 RTK 信号。平地控制与山猫共用 `deploy/outdoor/config/outdoor_nav2.yaml`，需安装 Nav2 的 `nav2_rotation_shim_controller`。默认 ROS domain 176、Scene 50118，与实机 domain 0/80、Scene 50120 分开。
 
 ## 启动
 
@@ -53,6 +53,28 @@ Ctrl-C 停止本次模拟；重新启动后虚拟山猫回到配置起点。
 `/state` 真值核对，不能只看定位输出。该模型是二维运动学，不验证轮足抬腿动力学；
 长时间任务还可能暴露真实导航动作的排队超时，先看短直线的摆动是否复现。
 
+## 室内复验
+
+在工作区根目录运行。两轮要串行，每次使用新目录。第一轮为默认融合定位，第二轮只把定位模式和航向来源切到山猫配置。两轮均使用虚拟底盘和模拟卫星数据，不读取实机串口或密码。
+
+```bash
+bash simulation/start.sh --smoke --run-dir "$(mktemp -d)"
+```
+
+```bash
+run=$(mktemp -d)
+python3 - "$run/rtk.json" <<'PY'
+import json, sys
+from pathlib import Path
+cfg = json.loads(Path('simulation/config/default.json').read_text())
+cfg.update(estimator_mode='rtk', course_heading=True)
+Path(sys.argv[1]).write_text(json.dumps(cfg))
+PY
+bash simulation/start.sh --smoke --config "$run/rtk.json" --run-dir "$run"
+```
+
+以本轮 `smoke-result.json` 和进程退出码为准。到达快递点后，测试还会反向起步、行进中取消，再次起步后断开 IMU，检查模拟真速度是否在 4 秒内降到停车范围。测试会在断流后取消任务再恢复连接，确认旧任务不会重启。使用陀螺仪积分航向时，断流会使航向失效；测试会在确认模拟车停止并请求取消后，通过模拟栈的生命周期接口重新初始化定位，不绕过故障锁定。真实设备不会因此自动重启定位。
+
 ## 旧地图与检查
 
-可附加 `--map` 指定旧地图副本，或 `--smoke` 验证到点、取消与断流。记录保存在本次 `--run-dir`。仿真只替换硬件，不验证实车磁干扰、轮足动力学和真实楼梯通过能力。
+导入地图时，RTK 直定位使用天线参考点，融合定位使用车体参考点。旧地图缺少标识时按天线参考点处理；不匹配时需选用对应的定位模式，不能仅改标签。可附加 `--map` 指定旧地图副本，或 `--smoke` 验证到点、取消与断流。记录保存在本次 `--run-dir`。仿真只替换硬件，不验证实车磁干扰、轮足动力学和真实楼梯通过能力。

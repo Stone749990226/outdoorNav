@@ -1,6 +1,6 @@
 # OutdoorNav：山猫室外导航联调
 
-[快速启动与 Client 对话](docs/OUTDOOR_QUICKSTART.md) · [部署](docs/DEPLOYMENT.md) · [隔离仿真](simulation/README.md) · [现场复验](docs/VALIDATION.md)
+[新手入门：从录路到导航](docs/OUTDOOR_ROUTE_GUIDE.md) · [快速启动与 Client 对话](docs/OUTDOOR_QUICKSTART.md) · [部署](docs/DEPLOYMENT.md) · [隔离仿真](simulation/README.md) · [现场复验](docs/VALIDATION.md)
 
 本仓维护仿真、现场工具、验证记录和历史场景。业务代码只在 `syswonder/robonix` 的 `dev` 基线上开发，Client 单独安装在 `robonix-client`。`robonix` 是主仓在本工作区的目录名，不是另一个上游仓库。
 

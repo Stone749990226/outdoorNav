@@ -47,6 +47,7 @@ class World:
         self.state, self.gait, self.usage_mode = 17, 0x3002, 1
         self.distance = 0.0
         self.command_count = 0
+        self.motion_ticks = 0
         self.gait_history = [self.gait]
 
     def command(self, v, w, now):
@@ -92,6 +93,12 @@ class World:
         self.yaw = wrap(self.yaw + self.w * dt)
         self.acceleration = (self.v - old_v) / dt
         self.distance += abs(speed) * dt
+        # Count motion between HTTP observations, including turns in place.
+        if not self.stopped():
+            self.motion_ticks += 1
+
+    def stopped(self):
+        return abs(self.v) < .01 and abs(self.w) < .01
 
     def imu(self, heading_bias_deg=0.0):
         # body_from_imu = Rz(+90°): sensor -Y is the robot's forward axis.
@@ -102,6 +109,7 @@ class World:
     def snapshot(self):
         return {"x": self.x, "y": self.y, "yaw_deg": math.degrees(self.yaw),
                 "linear_mps": self.v, "angular_rps": self.w,
+                "stopped": self.stopped(), "motion_ticks": self.motion_ticks,
                 "state": self.state, "gait": self.gait, "usage_mode": self.usage_mode,
                 "distance_m": self.distance, "command_count": self.command_count,
                 "gait_history": list(self.gait_history)}

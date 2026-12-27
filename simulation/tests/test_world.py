@@ -80,3 +80,31 @@ def test_delayed_response_stops_on_stale_commands():
     for i in range(200, 330):
         w.tick(0.01, i * 0.01)
     assert w.v == 0 and abs(w.w) < 0.02
+
+
+@pytest.mark.parametrize('mode, expected', [('rtk', 'gnss_antenna'), ('eskf', 'base_link'), ('legacy', 'base_link')])
+def test_generated_map_matches_localization(tmp_path, monkeypatch, mode, expected):
+    import json
+    from pathlib import Path
+    sys_path = Path(__file__).parents[2] / 'robonix/services/mapping_outdoor'
+    monkeypatch.syspath_prepend(str(sys_path))
+    from simulation.launch import configurations, dependencies, prepare_map
+    cfg = json.loads((Path(__file__).parents[1] / 'config/default.json').read_text())
+    cfg['estimator_mode'] = mode
+    paths = dependencies(Path(__file__).parents[2] / 'robonix')
+    result = prepare_map(tmp_path, cfg)
+    mapping = configurations(paths, cfg, tmp_path)['outdoor_mapping']
+    assert result['reference_point'] == mapping['reference_point'] == expected
+    assert result['origin_wgs84'] == mapping['origin_wgs84']
+    assert result['network']['roads']
+
+
+def test_motion_between_snapshots_is_detected_even_for_a_turn_in_place():
+    w = World({'x': 0, 'y': 0, 'yaw_deg': 0})
+    before = w.snapshot()
+    w.command(0., .2, 0.)
+    for i in range(100):
+        w.tick(.01, i*.01)
+    after = w.snapshot()
+    assert before['stopped'] and after['stopped']
+    assert after['distance_m'] == 0 and after['motion_ticks'] > before['motion_ticks']
