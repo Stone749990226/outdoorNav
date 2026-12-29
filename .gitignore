@@ -34,12 +34,7 @@
 # Crash dumps land in the tree root and show up as untracked noise.
 /core.*
 
-/artifacts/runs/
-/artifacts/history/
-/artifacts/lynx/
-
-# Per-task session output dumped under artifacts/ (e.g. simulation-20261111/).
-/artifacts/*-20[0-9][0-9][0-9][0-9][0-9][0-9]/
+/artifacts/
 /integrations/robonix_outdoor/rbnx-build/
 **/*.tsbuildinfo
 
